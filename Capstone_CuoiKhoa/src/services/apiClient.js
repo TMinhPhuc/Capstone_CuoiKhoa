@@ -22,3 +22,38 @@ apiClient.interceptors.request.use((config) => {
 });
 
 export default apiClient;
+
+const axiosClient = axios.create({
+  baseURL: "https://airbnbnew.cybersoft.edu.vn/api",
+  headers: {
+    accept: "application/json",
+    "Content-Type": "application/json",
+    tokenCybersoft: TOKEN_CYBERSOFT,
+  },
+});
+
+axiosClient.interceptors.request.use(
+  (config) => {
+    const accessToken = localStorage.getItem("accessToken");
+    if (accessToken) {
+      config.headers.Authorization = `Bearer ${accessToken}`;
+      config.headers.token = accessToken;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+axiosClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+
+    if ((status === 401 || status === 403) && window.location.pathname !== "/login") {
+      localStorage.removeItem("accessToken");
+      window.location.href = "/login";
+    }
+
+    return Promise.reject(error);
+  }
+);

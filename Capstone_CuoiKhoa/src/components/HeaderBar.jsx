@@ -6,6 +6,7 @@ import {
   userAdminLocalStorage,
   userLocalStorage,
 } from "../services/localService";
+import useAuthStore from "../zustand/useAuthStore";
 
 const navItems = [
   { label: "Home", to: "/" },
@@ -23,13 +24,16 @@ export default function HeaderBar({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const storeUser = useAuthStore((state) => state.userInfo);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
-  const [currentUser, setCurrentUser] = useState(() => userLocalStorage.get());
+  const [currentUser, setCurrentUser] = useState(
+    () => userLocalStorage.get() || storeUser
+  );
 
   useEffect(() => {
-    setCurrentUser(userLocalStorage.get());
-  }, [authTick]);
+    setCurrentUser(userLocalStorage.get() || storeUser);
+  }, [authTick, storeUser]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -44,6 +48,7 @@ export default function HeaderBar({
     userLocalStorage.remove();
     userAdminLocalStorage.remove();
     localStorage.removeItem("accessToken");
+    useAuthStore.setState({ userInfo: null });
     setCurrentUser(null);
     setIsMenuOpen(false);
     navigate("/");
@@ -181,16 +186,13 @@ export default function HeaderBar({
                 </>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onOpenLogin?.();
-                    }}
-                    className="w-full text-left px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100"
+                  <Link
+                    to="/login"
+                    onClick={() => setIsMenuOpen(false)}
+                    className="block px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100"
                   >
                     Đăng nhập
-                  </button>
+                  </Link>
                   <button
                     type="button"
                     onClick={() => {
