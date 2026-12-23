@@ -7,6 +7,29 @@ import useRoomDetailStore from "../../zustand/useRoomDetailStore";
 
 const { TextArea } = Input;
 
+const getUserFromToken = (token) => {
+  if (!token) return null;
+  try {
+    const rawToken = token.replace(/^Bearer\s+/i, "").trim();
+    const payloadPart = rawToken.split(".")[1];
+    if (!payloadPart) return null;
+    const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      "="
+    );
+    const jsonPayload = decodeURIComponent(
+      atob(padded)
+        .split("")
+        .map((char) => "%" + ("00" + char.charCodeAt(0).toString(16)).slice(-2))
+        .join("")
+    );
+    return JSON.parse(jsonPayload);
+  } catch {
+    return null;
+  }
+};
+
 const CommentSection = ({ maPhong, averageRating }) => {
   const navigate = useNavigate();
   const [form] = Form.useForm();
@@ -20,7 +43,7 @@ const CommentSection = ({ maPhong, averageRating }) => {
   const [visibleCount, setVisibleCount] = useState(4);
   const [expandedComments, setExpandedComments] = useState({});
 
-  const currentUser = JSON.parse(localStorage.getItem("userInfo") || "null");
+  const currentUser = getUserFromToken(localStorage.getItem("accessToken"));
 
   const toggleExpandComment = (commentId) => {
     setExpandedComments((prev) => ({
@@ -31,17 +54,25 @@ const CommentSection = ({ maPhong, averageRating }) => {
 
   const handleSubmitComment = async (values) => {
     const accessToken = localStorage.getItem("accessToken");
-    const userInfo = JSON.parse(localStorage.getItem("userInfo") || "null");
 
-    if (!accessToken || !userInfo?.id) {
+    if (!accessToken) {
       message.warning("Vui lòng đăng nhập để gửi bình luận.");
       navigate("/login");
       return;
     }
 
+    const tokenUser = getUserFromToken(accessToken);
+    const userId = Number(
+      tokenUser?.id ??
+        tokenUser?.userId ??
+        tokenUser?.nameid ??
+        tokenUser?.sub ??
+        0
+    );
+
     const payload = {
       maPhong: Number(maPhong),
-      maNguoiBinhLuan: userInfo.id,
+      maNguoiBinhLuan: userId,
       ngayBinhLuan: dayjs().toISOString(),
       noiDung: values.noiDung.trim(),
       saoBinhLuan: values.saoBinhLuan || 5,

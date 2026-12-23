@@ -13,6 +13,30 @@ import dayjs from "dayjs";
 import useRoomDetailStore from "../../zustand/useRoomDetailStore";
 
 const { RangePicker } = DatePicker;
+const MAX_VALID_BOOKING_DAYS = 60;
+
+const getUserFromToken = (token) => {
+  if (!token) return null;
+  try {
+    const rawToken = token.replace(/^Bearer\s+/i, "").trim();
+    const payloadPart = rawToken.split(".")[1];
+    if (!payloadPart) return null;
+    const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      "="
+    );
+    const jsonPayload = decodeURIComponent(
+      atob(padded)
+        .split("")
+        .map((char) => "%" + ("00" + char.charCodeAt(0).toString(16)).slice(-2))
+        .join("")
+    );
+    return JSON.parse(jsonPayload);
+  } catch {
+    return null;
+  }
+};
 
 const BookingCard = ({ roomDetail, averageRating, totalReviews }) => {
   const navigate = useNavigate();
@@ -24,13 +48,23 @@ const BookingCard = ({ roomDetail, averageRating, totalReviews }) => {
 
   const pricePerNight = roomDetail?.giaTien || 0;
   const maxGuests = roomDetail?.khach || 1;
+  const today = dayjs().startOf("day");
+
+  const validBookedList = (bookedList || []).filter((booking) => {
+    if (!booking?.ngayDen || !booking?.ngayDi) return false;
+    const start = dayjs(booking.ngayDen).startOf("day");
+    const end = dayjs(booking.ngayDi).startOf("day");
+    if (!start.isValid() || !end.isValid()) return false;
+    const diffDays = end.diff(start, "day");
+    if (diffDays < 1 || diffDays > MAX_VALID_BOOKING_DAYS) return false;
+    return end.isAfter(today, "day");
+  });
 
   const isDateBooked = (currentDate) => {
-    if (!currentDate || !bookedList?.length) return false;
+    if (!currentDate || !validBookedList.length) return false;
     const target = currentDate.startOf("day");
 
-    return bookedList.some((booking) => {
-      if (!booking?.ngayDen || !booking?.ngayDi) return false;
+    return validBookedList.some((booking) => {
       const start = dayjs(booking.ngayDen).startOf("day");
       const end = dayjs(booking.ngayDi).startOf("day");
       return (
@@ -42,21 +76,25 @@ const BookingCard = ({ roomDetail, averageRating, totalReviews }) => {
 
   const disabledDate = (current) => {
     if (!current) return false;
-    const isPast = current.startOf("day").isBefore(dayjs().startOf("day"));
+    const isPast = current.startOf("day").isBefore(today);
     return isPast || isDateBooked(current);
   };
 
-  const hasOverlapWithBooked = (startDate, endDate) => {
-    if (!startDate || !endDate || !bookedList?.length) return false;
+  const findOverlapBooking = (startDate, endDate) => {
+    if (!startDate || !endDate || !validBookedList.length) return null;
     const reqStart = startDate.startOf("day");
     const reqEnd = endDate.startOf("day");
 
-    return bookedList.some((booking) => {
-      if (!booking?.ngayDen || !booking?.ngayDi) return false;
-      const bookedStart = dayjs(booking.ngayDen).startOf("day");
-      const bookedEnd = dayjs(booking.ngayDi).startOf("day");
-      return reqStart.isBefore(bookedEnd, "day") && reqEnd.isAfter(bookedStart, "day");
-    });
+    return (
+      validBookedList.find((booking) => {
+        const bookedStart = dayjs(booking.ngayDen).startOf("day");
+        const bookedEnd = dayjs(booking.ngayDi).startOf("day");
+        return (
+          reqStart.isBefore(bookedEnd, "day") &&
+          reqEnd.isAfter(bookedStart, "day")
+        );
+      }) || null
+    );
   };
 
   const handleDateChange = (dates) => {
@@ -73,9 +111,10 @@ const BookingCard = ({ roomDetail, averageRating, totalReviews }) => {
       return;
     }
 
-    if (hasOverlapWithBooked(startDate, endDate)) {
+    const conflictBooking = findOverlapBooking(startDate, endDate);
+    if (conflictBooking) {
       message.warning(
-        "Khoảng thời gian bạn chọn có ngày đã được đặt. Vui lòng chọn khoảng ngày khác."
+        `Phòng đã có người đặt từ ${dayjs(conflictBooking.ngayDen).format("DD/MM/YYYY")} đến ${dayjs(conflictBooking.ngayDi).format("DD/MM/YYYY")}. Vui lòng chọn khoảng ngày khác.`
       );
       setDateRange(null);
       return;
@@ -95,9 +134,8 @@ const BookingCard = ({ roomDetail, averageRating, totalReviews }) => {
 
   const handleBooking = async () => {
     const accessToken = localStorage.getItem("accessToken");
-    const userInfo = JSON.parse(localStorage.getItem("userInfo") || "null");
 
-    if (!accessToken || !userInfo?.id) {
+    if (!accessToken) {
       message.warning("Vui lòng đăng nhập để thực hiện đặt phòng.");
       navigate("/login");
       return;
@@ -113,12 +151,21 @@ const BookingCard = ({ roomDetail, averageRating, totalReviews }) => {
       return;
     }
 
+    const tokenUser = getUserFromToken(accessToken);
+    const userId = Number(
+      tokenUser?.id ??
+        tokenUser?.userId ??
+        tokenUser?.nameid ??
+        tokenUser?.sub ??
+        0
+    );
+
     const payload = {
       maPhong: roomDetail?.id,
       ngayDen: dateRange[0].toISOString(),
       ngayDi: dateRange[1].toISOString(),
       soLuongKhach: guestCount,
-      maNguoiDung: userInfo.id,
+      maNguoiDung: userId,
     };
 
     const isSuccess = await createBooking(payload);

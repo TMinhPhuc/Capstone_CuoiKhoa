@@ -149,8 +149,11 @@ const RoomDetailPage = () => {
 
   if (isLoadingRoom) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Spin size="large" tip="Đang tải thông tin phòng thuê..." />
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3">
+        <Spin size="large" />
+        <span className="text-sm text-slate-500">
+          Đang tải thông tin phòng thuê...
+        </span>
       </div>
     );
   }
